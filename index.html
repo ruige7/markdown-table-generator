@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Markdown Table Generator</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0 auto; max-width: 960px; padding: 24px 16px 48px; line-height: 1.5; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  p.sub { color: #666; margin: 0 0 20px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  button { cursor: pointer; border: 1px solid #999; background: #f2f2f2; color: #111; border-radius: 6px; padding: 6px 12px; font-size: 0.9rem; }
+  button:hover { background: #e2e2e2; }
+  button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  button.primary:hover { background: #1d4ed8; }
+  button.danger { border-color: #b91c1c; color: #b91c1c; background: #fff; }
+  table.editor { border-collapse: collapse; width: 100%; margin-bottom: 8px; }
+  table.editor th, table.editor td { border: 1px solid #bbb; padding: 0; }
+  table.editor input, table.editor select { width: 100%; border: 0; outline: none; padding: 8px; font: inherit; background: transparent; }
+  table.editor input:focus, table.editor select:focus { background: #eef4ff; }
+  table.editor th { background: #f5f5f5; }
+  table.editor th select { font-weight: 600; text-align: center; }
+  .align-row td { text-align: center; font-size: 0.8rem; color: #555; }
+  .align-row select { text-align: center; }
+  h2 { font-size: 1.1rem; margin: 24px 0 8px; }
+  pre { background: #111827; color: #e5e7eb; padding: 14px; border-radius: 8px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; margin: 0 0 12px; font-size: 0.9rem; }
+  .row-actions { display: flex; gap: 8px; }
+  .hint { font-size: 0.85rem; color: #666; }
+  @media (prefers-color-scheme: dark) {
+    p.sub, .hint, .align-row td { color: #aaa; }
+    button { background: #262626; color: #eee; border-color: #555; }
+    button:hover { background: #333; }
+    button.danger { background: transparent; }
+    table.editor th { background: #1f1f1f; }
+    table.editor input:focus, table.editor select:focus { background: #1e293b; }
+  }
+</style>
+</head>
+<body>
+<h1>Markdown Table Generator</h1>
+<p class="sub">Build a Markdown table visually, then copy or download it. No server, no tracking — everything runs in your browser.</p>
+
+<div class="toolbar">
+  <button id="add-col">+ Column</button>
+  <button id="del-col">− Column</button>
+  <button id="add-row">+ Row</button>
+  <button id="del-row">− Row</button>
+  <button id="fill-sample">Fill sample data</button>
+  <button id="clear-all" class="danger">Clear</button>
+</div>
+
+<table class="editor" id="editor">
+  <thead>
+    <tr id="header-row"></tr>
+    <tr class="align-row" id="align-row"></tr>
+  </thead>
+  <tbody id="body-rows"></tbody>
+</table>
+
+<h2>Markdown output</h2>
+<pre id="output"></pre>
+<div class="row-actions">
+  <button id="copy-md" class="primary">Copy Markdown</button>
+  <button id="download-md">Download .md</button>
+  <span class="hint" id="status"></span>
+</div>
+
+<script>
+"use strict";
+
+const state = {
+  cols: 3,
+  headers: ["Name", "Role", "City"],
+  aligns: ["left", "left", "left"],
+  rows: [
+    ["Ada Lovelace", "Programmer", "London"],
+    ["Alan Turing", "Mathematician", "Manchester"],
+    ["Grace Hopper", "Computer scientist", "New York"]
+  ]
+};
+
+const headerRow = document.getElementById("header-row");
+const alignRow = document.getElementById("align-row");
+const bodyRows = document.getElementById("body-rows");
+const output = document.getElementById("output");
+const statusEl = document.getElementById("status");
+
+const ALIGN_LABELS = { left: "Left", center: "Center", right: "Right" };
+
+function escapeCell(text) {
+  return String(text).replace(/\|/g, "\\|").replace(/\n/g, " ");
+}
+
+function render() {
+  headerRow.innerHTML = "";
+  state.headers.forEach((h, i) => {
+    const th = document.createElement("th");
+    const input = document.createElement("input");
+    input.value = h;
+    input.placeholder = "Header " + (i + 1);
+    input.setAttribute("aria-label", "Header " + (i + 1));
+    input.addEventListener("input", () => { state.headers[i] = input.value; renderOutput(); });
+    th.appendChild(input);
+    headerRow.appendChild(th);
+  });
+
+  alignRow.innerHTML = "";
+  state.aligns.forEach((a, i) => {
+    const td = document.createElement("td");
+    const sel = document.createElement("select");
+    sel.setAttribute("aria-label", "Alignment for column " + (i + 1));
+    for (const key of Object.keys(ALIGN_LABELS)) {
+      const opt = document.createElement("option");
+      opt.value = key;
+      opt.textContent = ALIGN_LABELS[key];
+      if (key === a) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    sel.addEventListener("change", () => { state.aligns[i] = sel.value; renderOutput(); });
+    td.appendChild(sel);
+    alignRow.appendChild(td);
+  });
+
+  bodyRows.innerHTML = "";
+  state.rows.forEach((row, r) => {
+    const tr = document.createElement("tr");
+    row.forEach((cell, c) => {
+      const td = document.createElement("td");
+      const input = document.createElement("input");
+      input.value = cell;
+      input.setAttribute("aria-label", "Row " + (r + 1) + ", column " + (c + 1));
+      input.addEventListener("input", () => { state.rows[r][c] = input.value; renderOutput(); });
+      td.appendChild(input);
+      tr.appendChild(td);
+    });
+    bodyRows.appendChild(tr);
+  });
+
+  renderOutput();
+}
+
+function buildMarkdown() {
+  const sep = { left: ":---", center: ":---:", right: "---:" };
+  const lines = [];
+  lines.push("| " + state.headers.map(escapeCell).join(" | ") + " |");
+  lines.push("| " + state.aligns.map(a => sep[a] || ":---").join(" | ") + " |");
+  for (const row of state.rows) {
+    lines.push("| " + row.map(escapeCell).join(" | ") + " |");
+  }
+  return lines.join("\n");
+}
+
+function renderOutput() {
+  output.textContent = buildMarkdown();
+}
+
+function flash(msg) {
+  statusEl.textContent = msg;
+  setTimeout(() => { statusEl.textContent = ""; }, 2000);
+}
+
+document.getElementById("add-col").addEventListener("click", () => {
+  state.cols += 1;
+  state.headers.push("Header " + state.cols);
+  state.aligns.push("left");
+  state.rows.forEach(row => row.push(""));
+  render();
+});
+
+document.getElementById("del-col").addEventListener("click", () => {
+  if (state.cols <= 1) return;
+  state.cols -= 1;
+  state.headers.pop();
+  state.aligns.pop();
+  state.rows.forEach(row => row.pop());
+  render();
+});
+
+document.getElementById("add-row").addEventListener("click", () => {
+  state.rows.push(Array(state.cols).fill(""));
+  render();
+});
+
+document.getElementById("del-row").addEventListener("click", () => {
+  if (state.rows.length <= 1) return;
+  state.rows.pop();
+  render();
+});
+
+document.getElementById("fill-sample").addEventListener("click", () => {
+  state.headers = ["Product", "Price", "In stock"];
+  state.aligns = ["left", "right", "center"];
+  state.cols = 3;
+  state.rows = [
+    ["Notebook", "$4.99", "Yes"],
+    ["Pen", "$1.20", "Yes"],
+    ["Backpack", "$29.00", "No"]
+  ];
+  render();
+  flash("Sample data loaded.");
+});
+
+document.getElementById("clear-all").addEventListener("click", () => {
+  state.headers = Array(state.cols).fill("");
+  state.rows = state.rows.map(row => row.map(() => ""));
+  render();
+});
+
+document.getElementById("copy-md").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(buildMarkdown());
+    flash("Copied to clipboard.");
+  } catch (e) {
+    const ta = document.createElement("textarea");
+    ta.value = buildMarkdown();
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+    flash("Copied to clipboard.");
+  }
+});
+
+document.getElementById("download-md").addEventListener("click", () => {
+  const blob = new Blob([buildMarkdown() + "\n"], { type: "text/markdown" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "table.md";
+  a.click();
+  URL.revokeObjectURL(a.href);
+  flash("Downloaded table.md.");
+});
+
+render();
+</script>
+</body>
+</html>
